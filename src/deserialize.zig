@@ -746,6 +746,10 @@ test "deserialize rejects lists where strings are expected" {
     try expectError(error.RlpExpectedString, deserialize([]const u8, std.testing.allocator, &list, &bytes));
     var ary: [2]u8 = undefined;
     try expectError(error.RlpExpectedString, deserialize([2]u8, std.testing.allocator, &list, &ary));
+    // A boolean is encoded as an integer, so [1] is not true and [] is not false.
+    var b: bool = undefined;
+    try expectError(error.RlpExpectedString, deserialize(bool, std.testing.allocator, &[_]u8{ 0xc1, 0x01 }, &b));
+    try expectError(error.RlpExpectedString, deserialize(bool, std.testing.allocator, &[_]u8{0xc0}, &b));
 }
 
 test "deserialize a struct rejects trailing list elements" {
