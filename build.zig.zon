@@ -1,7 +1,7 @@
 .{
     .name = .rlp,
     .fingerprint = 0x317930bbb4092dee,
-    .version = "0.1.0",
+    .version = "0.1.5",
     .minimum_zig_version = "0.17.1",
     .paths = .{""},
 }
