@@ -146,9 +146,6 @@ fn validate(arena: Allocator, buf: []const u8) !void {
     }
 }
 
-/// Invalid vectors this decoder accepts on purpose.
-const accepted_non_canonical = [_][]const u8{};
-
 test "official vectors: invalid encodings are rejected" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
@@ -164,27 +161,10 @@ test "official vectors: invalid encodings are rejected" {
         const case = caseObject(entry.value_ptr.*);
         const encoded = try hexToBytes(arena, case.get("out").?.string);
 
-        var non_canonical = false;
-        for (accepted_non_canonical) |listed| {
-            if (std.mem.eql(u8, name, listed)) non_canonical = true;
-        }
-
-        // The check runs both ways so the allow-list cannot rot: a case that
-        // starts being rejected has to be removed from it.
         if (validate(arena, encoded)) |_| {
-            if (!non_canonical) {
-                std.debug.print("invalid vector \"{s}\" was accepted\n", .{name});
-                failures += 1;
-            }
-        } else |err| {
-            if (non_canonical) {
-                std.debug.print(
-                    "invalid vector \"{s}\" is listed as accepted but was rejected with {s}\n",
-                    .{ name, @errorName(err) },
-                );
-                failures += 1;
-            }
-        }
+            std.debug.print("invalid vector \"{s}\" was accepted\n", .{name});
+            failures += 1;
+        } else |_| {}
     }
     try testing.expectEqual(@as(usize, 0), failures);
 }
