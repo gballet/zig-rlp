@@ -9,7 +9,11 @@ Each entry in this table tells the last supported version for each zig compiler 
 
 |Release|Zig version|
 |-|-|
-|0.1.3|0.16.0|
+|0.1.4|0.16.0|
+|0.1.1|0.15.2|
+|0.1.1-beta-8|0.14.0|
+|0.1.1-beta7|0.12.0|
+|0.1.1-beta-5|0.11.0|
 
 ## Testing
 
