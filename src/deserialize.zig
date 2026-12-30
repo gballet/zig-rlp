@@ -126,7 +126,7 @@ pub fn deserialize(comptime T: type, allocator: Allocator, serialized: []const u
                 var offset = r.offset;
                 var i: usize = 0;
                 while (offset < end) : (i += 1) {
-                    offset += try deserialize(ptr.child, allocator, serialized[offset..], &out.*[i]);
+                    offset += try deserialize(ptr.child, allocator, serialized[offset..end], &out.*[i]);
                 }
 
                 return end;
@@ -608,6 +608,25 @@ test "deserialize a slice rejects a non-list header" {
     var out: []u32 = undefined;
     // 0x82 is a byte-string header; a slice of non-byte items needs a list.
     try expectError(error.NotAnRLPList, deserialize([]u32, std.testing.allocator, &[_]u8{ 0x82, 0x01, 0x02 }, &out));
+}
+
+test "deserialize a slice bounds custom decoder to the list end" {
+    const CaptureLen = struct {
+        seen_len: usize,
+
+        pub fn decodeFromRLP(self: *@This(), _: Allocator, serialized: []const u8) !usize {
+            self.seen_len = serialized.len;
+            return 1;
+        }
+    };
+    // List contains a single 1-byte item (0x01), followed by 2 trailing bytes outside the list.
+    const rlp = [_]u8{ 0xc1, 0x01, 0xaa, 0xbb };
+    var out: []CaptureLen = undefined;
+    const consumed = try deserialize([]CaptureLen, std.testing.allocator, &rlp, &out);
+    defer std.testing.allocator.free(out);
+    try expect(consumed == 2);
+    try std.testing.expectEqual(@as(usize, 1), out.len);
+    try std.testing.expectEqual(@as(usize, 1), out[0].seen_len);
 }
 
 test "deserialize rejects a list whose element overruns the payload" {
