@@ -101,7 +101,7 @@ fn serializeImpl(comptime T: type, allocator: anytype, data: T, list: *ArrayList
         },
         .array => {
             // shortcut for byte lists
-            if (@sizeOf(info.array.child) == 1) {
+            if (info.array.child == u8) {
                 switch (data.len) {
                     0 => try list.append(128),
                     1 => if (data[0] >= 128) {
@@ -143,7 +143,7 @@ fn serializeImpl(comptime T: type, allocator: anytype, data: T, list: *ArrayList
             switch (ptr.size) {
                 .slice => {
                     // Simple case: string
-                    if (@sizeOf(ptr.child) == 1) {
+                    if (ptr.child == u8) {
                         switch (data.len) {
                             0 => try list.append(128),
                             // if data.len == 1 and data[0] < 128, don't write the header
@@ -397,6 +397,20 @@ test "serialize a boolean" {
     list.clearRetainingCapacity();
     try serialize(bool, testing.allocator, true, &list);
     try testing.expectEqualSlices(u8, &[_]u8{0x01}, list.items);
+}
+
+test "serialize bool arrays and slices as lists, not byte strings" {
+    var list = ArrayList(u8).init(testing.allocator);
+    defer list.deinit();
+
+    const arr = [_]bool{ false, true };
+    try serialize([2]bool, testing.allocator, arr, &list);
+    try testing.expectEqualSlices(u8, &[_]u8{ 0xc2, 0x80, 0x01 }, list.items);
+
+    list.clearRetainingCapacity();
+    const slice: []const bool = &arr;
+    try serialize([]const bool, testing.allocator, slice, &list);
+    try testing.expectEqualSlices(u8, &[_]u8{ 0xc2, 0x80, 0x01 }, list.items);
 }
 
 test "round-trip a boolean" {

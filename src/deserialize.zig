@@ -139,7 +139,7 @@ pub fn deserialize(comptime T: type, allocator: Allocator, serialized: []const u
             // TODO missing: Many, C
             else => return error.UnsupportedType,
         },
-        .array => |ary| if (@sizeOf(ary.child) == 1) {
+        .array => |ary| if (ary.child == u8) {
             try rejectList(serialized);
             const r = try sizeAndDataOffset(serialized);
             if (r.size > serialized.len - r.offset) return error.RlpPayloadTooShort;
