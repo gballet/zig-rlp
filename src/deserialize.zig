@@ -39,6 +39,11 @@ fn rejectList(serialized: []const u8) !void {
 // Structs reject list elements past their last field. A struct that has to
 // tolerate them, e.g. for forward compatibility, declares
 // `pub const rlp_ignore_trailing = true;`.
+//
+// On error, `out` must not be used or freed: it may point to memory that was
+// already freed during unwind. When decoding nested allocating types from
+// untrusted input, pass an `ArenaAllocator`, because allocations made for
+// earlier elements or struct fields are not freed recursively on error.
 pub fn deserialize(comptime T: type, allocator: Allocator, serialized: []const u8, out: *T) !usize {
     if (comptime hasFn(T, "decodeFromRLP")) {
         return out.decodeFromRLP(allocator, serialized);
