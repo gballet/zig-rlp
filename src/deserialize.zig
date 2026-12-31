@@ -139,7 +139,7 @@ pub fn deserialize(comptime T: type, allocator: Allocator, serialized: []const u
             // TODO missing: Many, C
             else => return error.UnsupportedType,
         },
-        .array => |ary| if (@sizeOf(ary.child) == 1) {
+        .array => |ary| if (ary.child == u8) {
             try rejectList(serialized);
             const r = try sizeAndDataOffset(serialized);
             if (r.size > serialized.len - r.offset) return error.RlpPayloadTooShort;
@@ -147,7 +147,25 @@ pub fn deserialize(comptime T: type, allocator: Allocator, serialized: []const u
             // this is a fixed-size array, so the destination has already been allocated.
             std.mem.copyForwards(u8, out.*[0..], serialized[r.offset .. r.offset + r.size]);
             return r.offset + r.size;
-        } else return error.UnsupportedType,
+        } else {
+            if (serialized.len == 0) return error.RlpPayloadTooShort;
+            if (serialized[0] < rlpListShortHeader) {
+                return error.NotAnRLPList;
+            }
+            const r = try sizeAndDataOffset(serialized);
+            if (r.size > serialized.len - r.offset) return error.RlpPayloadTooShort;
+            const end = r.offset + r.size;
+
+            const list_size = try countRlpListItems(serialized[r.offset..end]);
+            if (list_size != ary.len) return error.RlpInvalidLength;
+
+            var offset = r.offset;
+            var i: usize = 0;
+            while (offset < end) : (i += 1) {
+                offset += try deserialize(ary.child, allocator, serialized[offset..end], &out.*[i]);
+            }
+            return end;
+        },
         .optional => |opt| {
             // There are two types of optional: those in the
             // middle of a structure, that MUST be represented
@@ -673,9 +691,36 @@ test "deserialize rejects unsupported types" {
     var f: f32 = undefined;
     try expectError(error.UnsupportedType, deserialize(f32, std.testing.allocator, &[_]u8{0x80}, &f));
 
-    // Fixed-size arrays of non-byte items are not handled.
-    var ary: [2]u16 = undefined;
-    try expectError(error.UnsupportedType, deserialize([2]u16, std.testing.allocator, &[_]u8{0xc0}, &ary));
+    // Unsupported element types inside a fixed-size array still fail.
+    var ary: [1]f32 = undefined;
+    try expectError(error.UnsupportedType, deserialize([1]f32, std.testing.allocator, &[_]u8{ 0xc1, 0x80 }, &ary));
+}
+
+test "deserialize non-u8 fixed-size arrays" {
+    var bools: [2]bool = undefined;
+    try expect(try deserialize([2]bool, std.testing.allocator, &[_]u8{ 0xc2, 0x80, 0x01 }, &bools) == 3);
+    try std.testing.expectEqual([2]bool{ false, true }, bools);
+
+    // Wrong element count or non-list header must be rejected.
+    try expectError(error.RlpInvalidLength, deserialize([2]bool, std.testing.allocator, &[_]u8{ 0xc1, 0x01 }, &bools));
+    try expectError(error.RlpInvalidLength, deserialize([2]bool, std.testing.allocator, &[_]u8{ 0xc3, 0x80, 0x01, 0x01 }, &bools));
+    try expectError(error.NotAnRLPList, deserialize([2]bool, std.testing.allocator, &[_]u8{ 0x82, 0x00, 0x01 }, &bools));
+    try expectError(error.RlpPayloadTooShort, deserialize([2]bool, std.testing.allocator, &[_]u8{}, &bools));
+
+    // Round-trip [2]bool through serialize and deserialize.
+    var list = ArrayList(u8).init(std.testing.allocator);
+    defer list.deinit();
+    const in = [2]bool{ false, true };
+    try serialize([2]bool, std.testing.allocator, in, &list);
+    var out: [2]bool = undefined;
+    try expect(try deserialize([2]bool, std.testing.allocator, list.items, &out) == list.items.len);
+    try std.testing.expectEqual(in, out);
+
+    // Also works for multi-byte integer arrays.
+    var ints: [2]u16 = undefined;
+    try expect(try deserialize([2]u16, std.testing.allocator, &[_]u8{ 0xc6, 0x82, 0xab, 0xcd, 0x82, 0xef, 0x01 }, &ints) == 7);
+    try std.testing.expectEqual([2]u16{ 0xabcd, 0xef01 }, ints);
+    try expectError(error.RlpInvalidLength, deserialize([2]u16, std.testing.allocator, &[_]u8{0xc0}, &ints));
 }
 
 test "round-trip a nested structure" {
