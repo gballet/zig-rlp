@@ -39,6 +39,11 @@ fn rejectList(serialized: []const u8) !void {
 // Structs reject list elements past their last field. A struct that has to
 // tolerate them, e.g. for forward compatibility, declares
 // `pub const rlp_ignore_trailing = true;`.
+//
+// On error, `out` must not be used or freed: it may point to memory that was
+// already freed during unwind. When decoding nested allocating types from
+// untrusted input, pass an `ArenaAllocator`, because allocations made for
+// earlier elements or struct fields are not freed recursively on error.
 pub fn deserialize(comptime T: type, allocator: Allocator, serialized: []const u8, out: *T) !usize {
     if (comptime hasFn(T, "decodeFromRLP")) {
         return out.decodeFromRLP(allocator, serialized);
@@ -122,6 +127,7 @@ pub fn deserialize(comptime T: type, allocator: Allocator, serialized: []const u
                 // since it's not possible to say if the slice is "undefined", it has
                 // to be allocated regardless.
                 out.* = try allocator.alloc(ptr.child, list_size);
+                errdefer allocator.free(out.*);
 
                 var offset = r.offset;
                 var i: usize = 0;
@@ -608,6 +614,13 @@ test "deserialize a slice rejects a non-list header" {
     var out: []u32 = undefined;
     // 0x82 is a byte-string header; a slice of non-byte items needs a list.
     try expectError(error.NotAnRLPList, deserialize([]u32, std.testing.allocator, &[_]u8{ 0x82, 0x01, 0x02 }, &out));
+}
+
+test "deserialize a slice frees allocation when element decode fails" {
+    // 0xc2: list with 2 bytes of payload: valid bool (0x01) followed by invalid bool (0x02).
+    // std.testing.allocator fails the test if the allocated []bool leaks.
+    var out: []bool = undefined;
+    try expectError(error.RlpInvalidBoolean, deserialize([]bool, std.testing.allocator, &[_]u8{ 0xc2, 0x01, 0x02 }, &out));
 }
 
 test "deserialize rejects a list whose element overruns the payload" {
