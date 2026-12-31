@@ -126,7 +126,12 @@ pub fn deserialize(comptime T: type, allocator: Allocator, serialized: []const u
                 var offset = r.offset;
                 var i: usize = 0;
                 while (offset < end) : (i += 1) {
-                    offset += try deserialize(ptr.child, allocator, serialized[offset..end], &out.*[i]);
+                    const item = try sizeAndDataOffset(serialized[offset..end]);
+                    if (item.size > end - offset - item.offset) return error.RlpPayloadTooShort;
+                    const item_len = item.offset + item.size;
+                    const consumed = try deserialize(ptr.child, allocator, serialized[offset .. offset + item_len], &out.*[i]);
+                    if (consumed != item_len) return error.InvalidSerializedLength;
+                    offset += item_len;
                 }
 
                 return end;
@@ -627,6 +632,30 @@ test "deserialize a slice bounds custom decoder to the list end" {
     try expect(consumed == 2);
     try std.testing.expectEqual(@as(usize, 1), out.len);
     try std.testing.expectEqual(@as(usize, 1), out[0].seen_len);
+}
+
+test "deserialize a slice rejects custom decoder returning wrong consumed count" {
+    const OverConsumes = struct {
+        pub fn decodeFromRLP(_: *@This(), _: Allocator, _: []const u8) !usize {
+            return 2;
+        }
+    };
+    const UnderConsumes = struct {
+        pub fn decodeFromRLP(_: *@This(), _: Allocator, _: []const u8) !usize {
+            return 1;
+        }
+    };
+    // Arena avoids the pre-existing outer-slice leak addressed in #47.
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    // Two 1-byte items (0x01, 0x02): returning 2 over-consumes the first item.
+    var over: []OverConsumes = undefined;
+    try expectError(error.InvalidSerializedLength, deserialize([]OverConsumes, arena.allocator(), &[_]u8{ 0xc2, 0x01, 0x02 }, &over));
+
+    // One 3-byte item (0x82, 0x81, 0x82): returning 1 under-consumes it.
+    var under: []UnderConsumes = undefined;
+    try expectError(error.InvalidSerializedLength, deserialize([]UnderConsumes, arena.allocator(), &[_]u8{ 0xc3, 0x82, 0x81, 0x82 }, &under));
 }
 
 test "deserialize rejects a list whose element overruns the payload" {
